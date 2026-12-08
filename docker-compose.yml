@@ -1,0 +1,77 @@
+﻿services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fintune-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fintune_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-fintune}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fintune_secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fintune} -d ${POSTGRES_DB:-fintune_ai}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: fintune-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: fintune-api
+    env_file:
+      - .env.example
+    environment:
+      APP_ENV: production
+      INFERENCE_BACKEND: ${INFERENCE_BACKEND:-mock}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fintune}:${POSTGRES_PASSWORD:-fintune_secret}@postgres:5432/${POSTGRES_DB:-fintune_ai}
+      REDIS_URL: redis://redis:6379/0
+      DB_AUTO_CREATE: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+    container_name: fintune-frontend
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

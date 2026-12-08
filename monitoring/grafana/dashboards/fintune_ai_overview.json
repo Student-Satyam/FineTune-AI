@@ -1,0 +1,53 @@
+﻿{
+  "title": "FinTune AI — API & Inference Overview",
+  "uid": "fintune-ai-overview",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP Requests Total",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(fintune_http_requests_total[1m])",
+          "legendFormat": "{{method}} {{endpoint}} ({{status_code}})"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Inference Latency (p95 / avg)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(fintune_inference_latency_seconds_bucket[1m])) by (le, model_version))",
+          "legendFormat": "p95 {{model_version}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens Generated Rate",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "rate(fintune_tokens_generated_total[1m])",
+          "legendFormat": "{{model_version}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Redis Cache Hits vs Misses",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "rate(fintune_cache_events_total[1m])",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    }
+  ]
+}
