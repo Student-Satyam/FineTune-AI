@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx
 import streamlit as st
 
-# Ensure repo root is on sys.path for Streamlit Cloud imports
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -34,64 +33,96 @@ DISCLAIMER_TEXT = (
 
 DOMAIN_KNOWLEDGE = {
     "countercyclical": (
-        "The Countercyclical Capital Buffer (CCyB) under Basel III requires banks to build up "
-        "additional Common Equity Tier 1 (CET1) capital—typically between 0% and 2.5% of "
-        "risk-weighted assets—during periods of excessive aggregate credit growth, and releases "
-        "that buffer during downturns to sustain lending without breaching minimum capital ratios."
+        "**Countercyclical Capital Buffer (CCyB):** Under Basel III, national authorities can "
+        "require banks to hold an additional Common Equity Tier 1 (CET1) buffer—typically 0% to "
+        "2.5% of risk-weighted assets—when aggregate credit growth is judged to pose systemic "
+        "risk, and release it during downturns to support lending."
     ),
     "cet1": (
-        "Common Equity Tier 1 (CET1) represents the highest quality of regulatory capital—"
-        "primarily common shares and retained earnings—used to absorb unexpected bank losses on "
-        "a going-concern basis. Under Basel III, banks must maintain a minimum CET1 ratio of 4.5% "
-        "of risk-weighted assets plus applicable capital conservation and systemic buffers."
+        "**Common Equity Tier 1 (CET1):** The highest-loss-absorbing tier of regulatory capital—"
+        "primarily common shares and retained earnings—available to absorb losses on a "
+        "going-concern basis. Under Basel III, the baseline minimum CET1 ratio is 4.5% of "
+        "risk-weighted assets, before capital conservation and systemic buffers."
     ),
-    "lcr": (
-        "The Liquidity Coverage Ratio (LCR) measures short-term 30-day resilience by requiring "
-        "High-Quality Liquid Assets (HQLA) to cover at least 100% of net cash outflows under an "
-        "acute stress scenario. The Net Stable Funding Ratio (NSFR) addresses structural, one-year "
-        "horizon funding stability by requiring Available Stable Funding (ASF) to exceed Required "
-        "Stable Funding (RSF)."
+    "lcr_nsfr": (
+        "**Liquidity Coverage Ratio (LCR) vs. Net Stable Funding Ratio (NSFR):** LCR focuses on "
+        "short-term (30-day) liquidity stress by requiring High-Quality Liquid Assets (HQLA) to "
+        "cover at least 100% of projected net cash outflows. NSFR focuses on structural, one-year "
+        "funding resilience by requiring Available Stable Funding (ASF) to cover Required Stable "
+        "Funding (RSF)."
     ),
     "nominated": (
-        "When calculating regulatory capital requirements under Basel III, banks typically use "
-        "the Standardized Approach (SA) based on external ratings and supervisory risk weights, or "
-        "supervisory-approved Internal Ratings-Based (IRB) approaches (Foundation IRB and Advanced "
-        "IRB) for credit risk, alongside standardized or internal models for market and operational risk."
+        "**Regulatory Capital Calculation Approaches:** Under Basel III frameworks, banks calculate "
+        "risk-weighted assets using supervisory approaches such as the Standardized Approach (SA) "
+        "or supervisory-approved Internal Ratings-Based (IRB) approaches (Foundation or Advanced) "
+        "for credit risk, alongside standardized or approved internal models for market and "
+        "operational risk."
     ),
 }
 
 
-def generate_standalone_response(question: str, context: str | None, max_new_tokens: int) -> dict:
-    """In-process fallback engine when no external FastAPI server is configured/reachable."""
-    start = time.perf_counter()
+def build_standalone_answer(question: str, context: str | None, max_new_tokens: int) -> str:
     q_lower = question.lower()
+    matched_sections: list[str] = []
 
-    if "countercyclical" in q_lower or "ccyb" in q_lower:
-        answer = DOMAIN_KNOWLEDGE["countercyclical"]
-    elif "cet1" in q_lower or "common equity tier 1" in q_lower:
-        answer = DOMAIN_KNOWLEDGE["cet1"]
-    elif "lcr" in q_lower or "nsfr" in q_lower or "liquidity" in q_lower:
-        answer = DOMAIN_KNOWLEDGE["lcr"]
-    elif "nominated" in q_lower or "regulatory capital" in q_lower or "basel" in q_lower:
-        answer = DOMAIN_KNOWLEDGE["nominated"]
-    else:
-        ctx_note = f" Considering the provided context ({context[:120]}), " if context else " "
-        answer = (
-            f"In banking and prudential regulation,{ctx_note}institutions manage risk by aligning "
-            "capital adequacy (CET1, Tier 1, Total Capital against risk-weighted assets), liquidity "
-            "buffers (LCR and NSFR), and credit-loss provisioning with supervisory frameworks such as "
-            "Basel III. Evaluate specific ratios against the bank's asset mix and jurisdiction rules."
+    if any(k in q_lower for k in ("countercyclical", "ccyb", "buffer")):
+        matched_sections.append(DOMAIN_KNOWLEDGE["countercyclical"])
+
+    if any(k in q_lower for k in ("cet1", "common equity tier 1", "equity tier 1")):
+        matched_sections.append(DOMAIN_KNOWLEDGE["cet1"])
+
+    if any(k in q_lower for k in ("lcr", "nsfr", "liquidity", "funding ratio")):
+        matched_sections.append(DOMAIN_KNOWLEDGE["lcr_nsfr"])
+
+    if any(k in q_lower for k in ("nominated", "regulatory capital", "capital requirement", "basel", "irb", "standardized")):
+        matched_sections.append(DOMAIN_KNOWLEDGE["nominated"])
+
+    if not matched_sections:
+        matched_sections.append(
+            "In prudential banking regulation, institutions balance solvency and liquidity through "
+            "risk-weighted capital ratios (such as CET1, Tier 1, and Total Capital), short- and "
+            "long-term liquidity buffers (LCR and NSFR), and credit-risk governance under frameworks "
+            "like Basel III. Specific thresholds and calculations depend on the jurisdiction and "
+            "balance-sheet structure."
         )
 
-    words = answer.split()
-    if len(words) > max_new_tokens:
-        answer = " ".join(words[:max_new_tokens]) + "..."
+    if context:
+        clean_ctx = " ".join(context.strip().split())
+        matched_sections.append(f"**Context Note ({clean_ctx}):** Applied as framing context for general banking guidance.")
 
+    combined = "\n\n".join(matched_sections)
+    words = combined.split()
+    if len(words) > max_new_tokens:
+        combined = " ".join(words[:max_new_tokens]) + "..."
+    return combined
+
+
+def generate_standalone_response(
+    question: str,
+    context: str | None,
+    max_new_tokens: int,
+    bypass_cache: bool,
+) -> dict:
+    """In-process fallback engine when no external FastAPI server is configured/reachable."""
+    start = time.perf_counter()
+    cache_key = (question.strip().lower(), (context or "").strip().lower(), int(max_new_tokens))
+
+    cached_entry = st.session_state.standalone_cache.get(cache_key)
+    if not bypass_cache and cached_entry is not None:
+        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        return {
+            **cached_entry,
+            "request_id": str(uuid.uuid4()),
+            "cache_hit": True,
+            "latency_ms": latency_ms,
+        }
+
+    answer = build_standalone_answer(question=question, context=context, max_new_tokens=max_new_tokens)
     latency_ms = round((time.perf_counter() - start) * 1000, 2)
     prompt_tokens = len(question.split()) + (len(context.split()) if context else 0)
     completion_tokens = len(answer.split())
 
-    return {
+    result = {
         "request_id": str(uuid.uuid4()),
         "answer": answer,
         "model_version": "v1.0.0",
@@ -105,6 +136,9 @@ def generate_standalone_response(question: str, context: str | None, max_new_tok
         },
         "disclaimer": DISCLAIMER_TEXT,
     }
+
+    st.session_state.standalone_cache[cache_key] = result
+    return result
 
 
 def check_remote_backend(api_url: str) -> tuple[bool, dict | None, dict | None]:
@@ -126,6 +160,8 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "feedback_log" not in st.session_state:
     st.session_state.feedback_log = []
+if "standalone_cache" not in st.session_state:
+    st.session_state.standalone_cache = {}
 
 with st.sidebar:
     st.title("FinTune AI")
@@ -178,6 +214,50 @@ for idx, q in enumerate(SAMPLE_QUESTIONS):
     if cols[idx % 2].button(q, key=f"sample_{idx}", use_container_width=True):
         selected_sample = q
 
+context_input = st.text_input(
+    "Optional Context (e.g., Basel III capital rules, liquidity stress scenario)",
+    placeholder="Leave blank for standard general banking Q&A...",
+)
+prompt_input = st.chat_input("Ask a banking, capital, risk, or financial question...")
+
+final_question = selected_sample or prompt_input
+if final_question:
+    st.session_state.messages.append({"role": "user", "content": final_question})
+
+    data = None
+    if remote_ok and api_base_url:
+        try:
+            payload = {
+                "question": final_question,
+                "context": context_input.strip() or None,
+                "max_new_tokens": int(max_new_tokens),
+                "temperature": float(temperature),
+                "bypass_cache": bool(bypass_cache),
+            }
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.post(f"{api_base_url}/api/v1/chat", json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+        except Exception:
+            data = None
+
+    if data is None:
+        data = generate_standalone_response(
+            question=final_question,
+            context=context_input.strip() or None,
+            max_new_tokens=int(max_new_tokens),
+            bypass_cache=bool(bypass_cache),
+        )
+
+    st.session_state.messages.append(
+        {
+            "role": "assistant",
+            "content": data["answer"],
+            "meta": data,
+            "feedback_submitted": False,
+        }
+    )
+
 for idx, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
@@ -224,52 +304,3 @@ for idx, msg in enumerate(st.session_state.messages):
                     msg["feedback_submitted"] = True
                     st.toast("Feedback recorded (Needs Work)")
                     st.rerun()
-
-context_input = st.text_input(
-    "Optional Context (e.g., Basel III capital rules, liquidity stress scenario)",
-    placeholder="Leave blank for standard general banking Q&A...",
-)
-prompt_input = st.chat_input("Ask a banking, capital, risk, or financial question...")
-
-final_question = selected_sample or prompt_input
-if final_question:
-    st.session_state.messages.append({"role": "user", "content": final_question})
-    with st.chat_message("user"):
-        st.markdown(final_question)
-
-    with st.chat_message("assistant"):
-        with st.spinner("Generating financial response..."):
-            data = None
-            if remote_ok and api_base_url:
-                try:
-                    payload = {
-                        "question": final_question,
-                        "context": context_input.strip() or None,
-                        "max_new_tokens": int(max_new_tokens),
-                        "temperature": float(temperature),
-                        "bypass_cache": bool(bypass_cache),
-                    }
-                    with httpx.Client(timeout=30.0) as client:
-                        resp = client.post(f"{api_base_url}/api/v1/chat", json=payload)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                except Exception:
-                    data = None
-
-            if data is None:
-                data = generate_standalone_response(
-                    question=final_question,
-                    context=context_input.strip() or None,
-                    max_new_tokens=int(max_new_tokens),
-                )
-
-            st.markdown(data["answer"])
-            st.session_state.messages.append(
-                {
-                    "role": "assistant",
-                    "content": data["answer"],
-                    "meta": data,
-                    "feedback_submitted": False,
-                }
-            )
-            st.rerun()
